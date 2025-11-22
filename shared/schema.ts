@@ -17,11 +17,11 @@ export const insertUserSchema = createInsertSchema(users).pick({
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
 
-// Human Action Recognition API Types
+// Human Action Recognition API Types - Updated to match backend response
 export interface PredictionResponse {
   action: string;
   confidence: number;
-  poseImage?: string; // Base64 encoded image with pose estimation overlay
+  pose_image: string; // Base64 encoded image with pose skeleton
 }
 
 export interface ApiError {
