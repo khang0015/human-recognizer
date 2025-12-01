@@ -1,7 +1,3 @@
-"""
-Pose extraction utilities using MediaPipe
-"""
-
 import cv2
 import numpy as np
 import mediapipe as mp
@@ -11,24 +7,13 @@ from typing import Optional, List, Tuple
 class PoseExtractor:
     """Extract human pose keypoints using MediaPipe."""
 
-    # MediaPipe Pose connections (theo training code)
-    POSE_CONNECTIONS = [
-        (11, 13), (13, 15),   # tay trái
-        (12, 14), (14, 16),   # tay phải
-        (11, 12),             # vai
-        (23, 24),             # hông
-        (11, 23), (12, 24),   # thân
-        (23, 25), (25, 27), (27, 29), (29, 31),  # chân trái
-        (24, 26), (26, 28), (28, 30), (30, 32)   # chân phải
-    ]
-
     def __init__(
         self,
         static_image_mode: bool = True,
-        model_complexity: int = 1,
+        model_complexity: int = 2,
         enable_segmentation: bool = False,
-        min_detection_confidence: float = 0.5,
-        min_tracking_confidence: float = 0.5,
+        min_detection_confidence: float = 0.0,
+        min_tracking_confidence: float = 0.8,
     ):
         """Initialize MediaPipe Pose.
 
@@ -78,34 +63,6 @@ class PoseExtractor:
 
         return keypoints
 
-    def extract_pose_keypoints_xy_only(self, image: np.ndarray) -> np.ndarray:
-        """
-        Extract pose keypoints (x, y only) - đúng như training code.
-        Đây là function chính để extract features cho model!
-        
-        Args:
-            image: BGR image (OpenCV format)
-        
-        Returns:
-            Array of shape (66,) chứa [x1, y1, x2, y2, ..., x33, y33],
-            or vector zeros (66,) if no pose detected
-        """
-        # Convert BGR to RGB
-        image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-        
-        # Process
-        results = self.pose.process(image_rgb)
-        
-        if not results.pose_landmarks:
-            return np.zeros((33 * 2,), dtype=np.float32)  # trả về vector 0 nếu không detect được
-        
-        # Extract chỉ (x, y)
-        keypoints = []
-        for lm in results.pose_landmarks.landmark:
-            keypoints.extend([lm.x, lm.y])
-        
-        return np.array(keypoints, dtype=np.float32)  # (66,)
-
     def extract_normalized_keypoints(self, image: np.ndarray) -> Optional[np.ndarray]:
         """Extract keypoints normalized relative to hip center. This makes the
         representation translation and scale invariant.
@@ -137,80 +94,140 @@ class PoseExtractor:
             normalized = normalized / torso_length
 
         return normalized
+    
+    def draw_from_keypoints(image, keypoints):
+        """Draw skeleton from 33x3 keypoints"""
+        mp_pose = mp.solutions.pose
+        img = image.copy()
+        h, w, _ = img.shape
 
-    def draw_pose(
-        self, 
-        image: np.ndarray, 
-        keypoints: Optional[np.ndarray] = None,
-        point_color: Tuple[int, int, int] = (255, 0, 0),
-        line_color: Tuple[int, int, int] = (0, 255, 0),
-        point_radius: int = 3,
-        line_thickness: int = 2
-    ) -> np.ndarray:
-        """
-        Draw pose skeleton on image - theo đúng training code.
-        Vẽ keypoints màu đỏ, connections màu xanh lá.
-        
-        Args:
-            image: BGR image
-            keypoints: Optional pose vector (66,) hoặc sẽ extract từ image
-            point_color: Màu của keypoints (BGR) - default: (255, 0, 0) = đỏ
-            line_color: Màu của connections (BGR) - default: (0, 255, 0) = xanh lá
-            point_radius: Bán kính của keypoint circles
-            line_thickness: Độ dày của connection lines
-        
-        Returns:
-            Image with pose drawn (BGR format)
-        """
-        # Nếu không có keypoints, extract từ image
-        if keypoints is None:
-            keypoints = self.extract_pose_keypoints_xy_only(image)
-            if np.all(keypoints == 0):
-                return image
-        
-        # Copy image để không modify original
-        annotated = image.copy()
-        h, w = image.shape[:2]
-        
-        # Convert keypoints thành list of points (pixel coordinates)
-        points = []
-        for i in range(0, len(keypoints), 2):
-            x = int(keypoints[i] * w)
-            y = int(keypoints[i + 1] * h)
-            points.append((x, y))
-        
-        # Vẽ connections (xương) trước
-        for (i, j) in self.POSE_CONNECTIONS:
-            if i < len(points) and j < len(points):
-                if points[i] != (0, 0) and points[j] != (0, 0):
-                    cv2.line(annotated, points[i], points[j], line_color, line_thickness)
-        
-        # Vẽ keypoints (điểm) sau để nằm trên connections
-        for point in points:
-            if point != (0, 0):
-                cv2.circle(annotated, point, point_radius, point_color, -1)
-        
-        return annotated
+        # Convert normalized coordinates -> pixel
+        kpts_px = np.zeros((33,2), dtype=int)
+        kpts_px[:,0] = (keypoints[:,0]*w).astype(int)
+        kpts_px[:,1] = (keypoints[:,1]*h).astype(int)
 
-    def draw_pose_comparison(
-        self,
-        image: np.ndarray,
-        pose_vector: np.ndarray
-    ) -> np.ndarray:
-        """
-        Vẽ pose từ pose vector đã lưu (để visualization/debug).
-        Hữu ích khi muốn vẽ lại pose từ .npy files.
+        # Draw skeleton
+        for start, end in mp_pose.POSE_CONNECTIONS:
+            if keypoints[start,2]>0.2 and keypoints[end,2]>0.2:
+                x1, y1 = kpts_px[start]
+                x2, y2 = kpts_px[end]
+                cv2.line(img, (x1,y1), (x2,y2), (0,255,0), 2)
+
+        # Draw keypoints
+        for i in range(33):
+            if keypoints[i,2]>0.2:
+                cv2.circle(img, (kpts_px[i,0], kpts_px[i,1]), 3, (0,0,255), -1)
+
+        return img
+    
+
+    # function model pose
+    def extract_pose_keypoints(image):
+        mp_pose = mp.solutions.pose
+        pose_detector = mp_pose.Pose(static_image_mode=True)
         
-        Args:
-            image: BGR image gốc
-            pose_vector: Array (66,) chứa pose keypoints [x1,y1, x2,y2, ...]
+        # Check if input is image path or numpy array
+        if isinstance(image, str):
+            # Original behavior - read from file path
+            image_data = cv2.imread(image)
+            if image_data is None:
+                return np.zeros((33*2,), dtype=np.float32)  # lỗi ảnh -> vector 0
+        else:
+            # New behavior - use numpy array directly
+            image_data = image
+            if image_data is None:
+                return np.zeros((33*2,), dtype=np.float32)
+
+        results = pose_detector.process(cv2.cvtColor(image_data, cv2.COLOR_BGR2RGB))
+        if not results.pose_landmarks:
+            return np.zeros((33*2,), dtype=np.float32)  # không detect được pose
+
+        keypoints = []
+        for lm in results.pose_landmarks.landmark:
+            keypoints.extend([lm.x, lm.y])  # chỉ lấy (x, y)
         
-        Returns:
-            Image with pose drawn
-        """
-        return self.draw_pose(image, pose_vector)
+        pose_detector.close()
+        return np.array(keypoints, dtype=np.float32)  # (66,)
+ 
+    # def draw_pose(image_path, pose_vec):
+    #     POSE_CONNECTIONS = [
+    #         (11, 13), (13, 15),   # tay trái
+    #         (12, 14), (14, 16),   # tay phải
+    #         (11, 12),             # vai
+    #         (23, 24),             # hông
+    #         (11, 23), (12, 24),   # thân
+    #         (23, 25), (25, 27), (27, 29), (29, 31),  # chân trái
+    #         (24, 26), (26, 28), (28, 30), (30, 32)   # chân phải
+    #     ]
+
+    #     img = cv2.imread(image_path)
+    #     img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+    #     h, w, _ = img.shape
+
+    #     points = []
+    #     for i in range(0, len(pose_vec), 2):
+    #         x = int(pose_vec[i] * w)
+    #         y = int(pose_vec[i+1] * h)
+    #         points.append((x, y))
+    #         cv2.circle(img, (x,y), 3, (255,0,0), -1)
+
+    #     # Vẽ connections (xương)
+    #     for (i,j) in POSE_CONNECTIONS:
+    #         if points[i] != (0,0) and points[j] != (0,0):
+    #             cv2.line(img, points[i], points[j], (0,255,0), 2)
+
+    #     return img
 
     def __del__(self):
         """Cleanup."""
         if hasattr(self, "pose"):
             self.pose.close()
+
+    class PoseClassifier:
+        """Simple rule-based pose classifier (sitting/standing/lying)."""
+
+        @staticmethod
+        def classify_pose(keypoints: np.ndarray) -> str:
+            """Classify pose as sitting, standing, or lying.
+
+            Args:
+                keypoints: Array of shape (33, 3) from MediaPipe
+
+            Returns:
+                "standing", "sitting", or "lying"
+            """
+            # Key landmarks
+            left_hip = keypoints[23]
+            right_hip = keypoints[24]
+            left_knee = keypoints[25]
+            right_knee = keypoints[26]
+            left_ankle = keypoints[27]
+            right_ankle = keypoints[28]
+            left_shoulder = keypoints[11]
+            right_shoulder = keypoints[12]
+
+            hip_center = (left_hip[:2] + right_hip[:2]) / 2
+            shoulder_center = (left_shoulder[:2] + right_shoulder[:2]) / 2
+
+            # Vertical alignment (hip to shoulder)
+            torso_vertical = abs(shoulder_center[1] - hip_center[1])
+            torso_horizontal = abs(shoulder_center[0] - hip_center[0])
+
+            # Lying down: torso more horizontal than vertical
+            if torso_horizontal > torso_vertical * 1.5:
+                return "lying"
+
+            # Sitting vs standing: check knee-hip-ankle angles
+            avg_hip_y = (left_hip[1] + right_hip[1]) / 2
+            avg_knee_y = (left_knee[1] + right_knee[1]) / 2
+            avg_ankle_y = (left_ankle[1] + right_ankle[1]) / 2
+
+            # If knees are significantly bent (knee below hip, ankle below knee)
+            # and the knee-ankle distance is small, likely sitting
+            hip_knee_dist = avg_knee_y - avg_hip_y
+            knee_ankle_dist = avg_ankle_y - avg_knee_y
+
+            if hip_knee_dist > 0.1 and knee_ankle_dist < 0.15:
+                return "sitting"
+
+            return "standing"
