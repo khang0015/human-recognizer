@@ -22,7 +22,6 @@ export default function Home() {
   const [result, setResult] = useState<PredictionResponse | null>(null);
   const [showRawJson, setShowRawJson] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
-  const [drawPose, setDrawPose] = useState(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
 
@@ -119,11 +118,11 @@ export default function Home() {
     setResult(null);
 
     try {
-      const prediction = await apiService.predictAction(file, drawPose);
+      const prediction = await apiService.predictAction(file);
       setResult(prediction);
       toast({
         title: "Processing complete",
-        description: `Action detected: ${prediction.action}`,
+        description: "Action recognition completed for all models",
       });
     } catch (error) {
       toast({
@@ -219,41 +218,6 @@ export default function Home() {
                     <ImageIcon className="w-5 h-5 mr-2" />
                     Choose Image
                   </Button>
-                  {/* Thêm Draw Pose Toggle */}
-                  <div className="mt-6 flex items-center justify-center gap-3 p-4 bg-white/50 dark:bg-slate-800/50 rounded-xl border border-border backdrop-blur-sm">
-                    <label htmlFor="draw-pose-toggle" className="text-sm font-medium text-foreground cursor-pointer">
-                      Draw Pose Estimation
-                    </label>
-                    <div className="relative">
-                      <input
-                        id="draw-pose-toggle"
-                        type="checkbox"
-                        checked={drawPose}
-                        onChange={(e) => setDrawPose(e.target.checked)}
-                        className="sr-only"
-                      />
-                      <div
-                        onClick={() => setDrawPose(!drawPose)}
-                        className={`
-                          w-11 h-6 rounded-full cursor-pointer transition-colors duration-200 ease-in-out
-                          ${drawPose
-                            ? 'bg-blue-500 dark:bg-blue-600 shadow-lg'
-                            : 'bg-gray-300 dark:bg-gray-600'
-                          }
-                        `}
-                      >
-                        <div
-                          className={`
-                            w-5 h-5 bg-white rounded-full shadow-md transform transition-transform duration-200 ease-in-out mt-0.5
-                            ${drawPose ? 'translate-x-5' : 'translate-x-0.5'}
-                          `}
-                        />
-                      </div>
-                    </div>
-                    <span className={`text-xs font-medium ${drawPose ? 'text-blue-600 dark:text-blue-400' : 'text-muted-foreground'}`}>
-                      {drawPose ? 'Enabled' : 'Disabled'}
-                    </span>
-                  </div>
                   <div className="mt-8 flex flex-col items-center gap-2">
                     <p className="text-sm text-muted-foreground">
                       Supported formats: <span className="font-semibold text-foreground">JPG, PNG</span>
@@ -367,22 +331,22 @@ export default function Home() {
               <div className="w-full h-full" data-testid="section-results">
                 {/* Two Column Layout */}
                 <div className="grid grid-cols-2 gap-4 h-full">
-                  {/* Left Column: Pose Estimation Image */}
-                  {result.pose_image && (
+                  {/* Left Column: Processed Image */}
+                  {result.image && (
                     <Card className="overflow-hidden shadow-2xl border-2 border-primary/30 backdrop-blur-sm bg-white/80 dark:bg-slate-900/80 flex flex-col">
                       <CardHeader className="bg-gradient-to-r from-blue-500/10 to-purple-500/10 border-b py-2 flex-shrink-0">
                         <CardTitle className="flex items-center gap-2 text-sm">
                           <ImageIcon className="w-4 h-4 text-primary" />
-                          Pose Estimation Result
+                          Processed Image
                         </CardTitle>
                       </CardHeader>
                       <CardContent className="p-3 flex-1 flex items-center justify-center overflow-hidden">
                         <div className="relative rounded-xl overflow-hidden bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-800 dark:to-slate-900 w-full h-full flex items-center justify-center">
                           <img
-                            src={result.pose_image}
-                            alt="Pose estimation result"
+                            src={result.image}
+                            alt="Processed image result"
                             className="max-w-full max-h-full object-contain"
-                            data-testid="img-pose-estimation"
+                            data-testid="img-processed"
                           />
                         </div>
                       </CardContent>
@@ -396,43 +360,101 @@ export default function Home() {
                       <CardHeader className="bg-gradient-to-r from-blue-500/10 to-purple-500/10 border-b py-2">
                         <CardTitle className="flex items-center gap-2 text-sm">
                           <CheckCircle2 className="w-4 h-4 text-green-500" />
-                          Detection Results
+                          Model Predictions
                         </CardTitle>
                       </CardHeader>
                       <CardContent className="p-4">
-                        <div className="grid grid-cols-1 gap-3">
-                          {/* Action Label */}
+                        <div className="grid grid-cols-1 gap-4">
+                          {/* EfficientNet Results */}
                           <div className="space-y-2">
-                            <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                              Detected Action
+                            <label className="text-xs font-bold uppercase tracking-wider text-blue-600">
+                              EfficientNet V2-S
                             </label>
-                            <div className="p-3 bg-gradient-to-br from-blue-500/20 to-purple-500/20 rounded-xl border-2 border-primary/30 shadow-lg">
-                              <p className="text-xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 dark:from-blue-400 dark:to-purple-400 bg-clip-text text-transparent capitalize" data-testid="text-action">
-                                {result.action}
-                              </p>
+                            <div className="p-3 bg-gradient-to-br from-blue-500/20 to-blue-600/20 rounded-xl border-2 border-blue-500/30 shadow-lg">
+                              {"error" in result.predictions.efficientnet ? (
+                                <p className="text-sm text-red-500 font-medium">
+                                  Error: {result.predictions.efficientnet.error}
+                                </p>
+                              ) : (
+                                <>
+                                  <p className="text-lg font-bold text-blue-600 dark:text-blue-400 capitalize">
+                                    {result.predictions.efficientnet.class}
+                                  </p>
+                                  <div className="flex items-center gap-2 mt-2">
+                                    <Progress
+                                      value={result.predictions.efficientnet.confidence * 100}
+                                      className="h-2 flex-1 bg-blue-100 dark:bg-blue-950"
+                                    />
+                                    <span className="text-xs font-medium text-blue-600">
+                                      {(result.predictions.efficientnet.confidence * 100).toFixed(1)}%
+                                    </span>
+                                  </div>
+                                </>
+                              )}
                             </div>
                           </div>
 
-                          {/* Confidence Score */}
+                          {/* RegNet Results */}
                           <div className="space-y-2">
-                            <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                              Confidence Score
+                            <label className="text-xs font-bold uppercase tracking-wider text-green-600">
+                              RegNet Y-400MF
                             </label>
-                            <div className="p-3 bg-gradient-to-br from-green-500/20 to-emerald-500/20 rounded-xl border-2 border-green-500/30 shadow-lg">
-                              <p className="text-xl font-bold text-green-600 dark:text-green-400" data-testid="text-confidence">
-                                {(result.confidence * 100).toFixed(1)}%
-                              </p>
-                              <Progress
-                                value={result.confidence * 100}
-                                className="h-2 mt-2 bg-green-100 dark:bg-green-950"
-                                data-testid="progress-confidence"
-                              />
+                            <div className="p-3 bg-gradient-to-br from-green-500/20 to-green-600/20 rounded-xl border-2 border-green-500/30 shadow-lg">
+                              {"error" in result.predictions.regnet ? (
+                                <p className="text-sm text-red-500 font-medium">
+                                  Error: {result.predictions.regnet.error}
+                                </p>
+                              ) : (
+                                <>
+                                  <p className="text-lg font-bold text-green-600 dark:text-green-400 capitalize">
+                                    {result.predictions.regnet.class}
+                                  </p>
+                                  <div className="flex items-center gap-2 mt-2">
+                                    <Progress
+                                      value={result.predictions.regnet.confidence * 100}
+                                      className="h-2 flex-1 bg-green-100 dark:bg-green-950"
+                                    />
+                                    <span className="text-xs font-medium text-green-600">
+                                      {(result.predictions.regnet.confidence * 100).toFixed(1)}%
+                                    </span>
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* ConvNeXtV2 Results */}
+                          <div className="space-y-2">
+                            <label className="text-xs font-bold uppercase tracking-wider text-purple-600">
+                              ConvNeXt V2-Nano
+                            </label>
+                            <div className="p-3 bg-gradient-to-br from-purple-500/20 to-purple-600/20 rounded-xl border-2 border-purple-500/30 shadow-lg">
+                              {"error" in result.predictions.convnextv2 ? (
+                                <p className="text-sm text-red-500 font-medium">
+                                  Error: {result.predictions.convnextv2.error}
+                                </p>
+                              ) : (
+                                <>
+                                  <p className="text-lg font-bold text-purple-600 dark:text-purple-400 capitalize">
+                                    {result.predictions.convnextv2.class}
+                                  </p>
+                                  <div className="flex items-center gap-2 mt-2">
+                                    <Progress
+                                      value={result.predictions.convnextv2.confidence * 100}
+                                      className="h-2 flex-1 bg-purple-100 dark:bg-purple-950"
+                                    />
+                                    <span className="text-xs font-medium text-purple-600">
+                                      {(result.predictions.convnextv2.confidence * 100).toFixed(1)}%
+                                    </span>
+                                  </div>
+                                </>
+                              )}
                             </div>
                           </div>
                         </div>
 
                         {/* Raw JSON Toggle */}
-                        <div className="mt-3 pt-3 border-t border-border">
+                        <div className="mt-4 pt-3 border-t border-border">
                           <Button
                             variant="outline"
                             onClick={() => setShowRawJson(!showRawJson)}
@@ -442,7 +464,7 @@ export default function Home() {
                             {showRawJson ? 'Hide' : 'Show'} Raw JSON
                           </Button>
                           {showRawJson && (
-                            <pre className="mt-2 p-2 bg-slate-100 dark:bg-slate-800 rounded-lg text-xs overflow-auto border border-border max-h-24" data-testid="text-raw-json">
+                            <pre className="mt-2 p-2 bg-slate-100 dark:bg-slate-800 rounded-lg text-xs overflow-auto border border-border max-h-32" data-testid="text-raw-json">
                               <code>{JSON.stringify(result, null, 2)}</code>
                             </pre>
                           )}

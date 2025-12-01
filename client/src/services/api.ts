@@ -9,11 +9,10 @@ export class ApiService {
     timeout: 120000, // 2 minutes for video processing
   });
 
-  async predictAction(file: File, drawPose: boolean = true): Promise<PredictionResponse> {
+  async predictAction(file: File): Promise<PredictionResponse> {
     try {
       const formData = new FormData();
       formData.append('file', file);
-      formData.append('draw_pose', drawPose.toString());
       const response = await this.api.post<PredictionResponse>('/api/predict', formData, {
         headers: {
           'Content-Type': 'multipart/form-data',
